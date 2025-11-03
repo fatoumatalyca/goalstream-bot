@@ -2,42 +2,41 @@ import requests
 from datetime import datetime
 import schedule
 import time
+import json
 
-# VOS INFORMATIONS - METTEZ VOS VRAIES VALEURS ICI
+# YOUR CREDENTIALS
 TELEGRAM_BOT_TOKEN = "8240626542:AAEZpFZ3GQxL6_giB2pqi2PMltVPwQk1_gs"
-TELEGRAM_CHANNEL_ID = "@goalstreamchannel"
-FOOTBALL_API_KEY = "bee6629178849f7f7218647890791474"
+TELEGRAM_CHANNEL_ID = "@ultrasatiptvchannel"
+FOOTBALL_DATA_TOKEN = "f74eb21ae4694fc8aceb2e46782cb263"
 
-# Top 5 European leagues + major international competitions
-LEAGUES = {
-    39: {"name": "Premier League", "flag": "🏴󠁧󠁢󠁥󠁮󠁧󠁿"},
-    140: {"name": "La Liga", "flag": "🇪🇸"},
-    135: {"name": "Serie A", "flag": "🇮🇹"},
-    78: {"name": "Bundesliga", "flag": "🇩🇪"},
-    61: {"name": "Ligue 1", "flag": "🇫🇷"},
-    2: {"name": "UEFA Champions League", "flag": "🏆"},
-    3: {"name": "UEFA Europa League", "flag": "🏆"},
+# Top 5 European leagues (FREE on Football-Data.org)
+COMPETITIONS = {
+    'PL': {"name": "Premier League", "flag": "🏴󠁧󠁢󠁥󠁮󠁧󠁿"},
+    'PD': {"name": "La Liga", "flag": "🇪🇸"},
+    'SA': {"name": "Serie A", "flag": "🇮🇹"},
+    'BL1': {"name": "Bundesliga", "flag": "🇩🇪"},
+    'FL1': {"name": "Ligue 1", "flag": "🇫🇷"},
+    'CL': {"name": "Champions League", "flag": "🏆"},
 }
 
+# Store previous match states
+previous_matches = {}
+
 def get_today_matches():
-    """Fetch today's matches from API-Football"""
-    url = "https://v3.football.api-sports.io/fixtures"
+    """Fetch today's matches from Football-Data.org"""
     headers = {
-        'x-rapidapi-key': FOOTBALL_API_KEY,
-        'x-rapidapi-host': 'v3.football.api-sports.io'
+        'X-Auth-Token': FOOTBALL_DATA_TOKEN
     }
     
-    today = "2025-11-01"  # Test avec samedi 1er novembre
-    matches_by_league = {}
+    today = datetime.now().strftime('%Y-%m-%d')
+    matches_by_competition = {}
     
-    print(f"🔍 Fetching matches for {today}...")
-    
-    for league_id, league_info in LEAGUES.items():
+    for comp_code, comp_info in COMPETITIONS.items():
+        url = f"https://api.football-data.org/v4/competitions/{comp_code}/matches"
+        
         params = {
-            'league': league_id,
-            'date': today,
-            'season': datetime.now().year,
-            'timezone': 'UTC'
+            'dateFrom': today,
+            'dateTo': today
         }
         
         try:
@@ -45,64 +44,79 @@ def get_today_matches():
             
             if response.status_code == 200:
                 data = response.json()
-                if data.get('results', 0) > 0:
-                    matches_by_league[league_id] = {
-                        'info': league_info,
-                        'matches': data['response']
+                matches = data.get('matches', [])
+                
+                if len(matches) > 0:
+                    matches_by_competition[comp_code] = {
+                        'info': comp_info,
+                        'matches': matches
                     }
-                    print(f"  ✅ {league_info['name']}: {len(data['response'])} matches")
-                else:
-                    print(f"  ⚪ {league_info['name']}: No matches")
-            else:
-                print(f"  ❌ {league_info['name']}: API error {response.status_code}")
+                    
+            elif response.status_code == 429:
+                print(f"  ⚠️ Rate limit, waiting...")
+                time.sleep(60)
                 
         except Exception as e:
-            print(f"  ❌ {league_info['name']}: Error - {e}")
+            print(f"  ❌ Error for {comp_info['name']}: {e}")
     
-    return matches_by_league
+    return matches_by_competition
 
-def format_matches_message(matches_data):
-    """Format matches into a Telegram message"""
+def format_daily_schedule(matches_data):
+    """Format daily match schedule"""
     if not matches_data:
         return "⚽ No matches scheduled today for the tracked competitions."
     
     date_str = datetime.now().strftime('%A, %B %d, %Y')
-    message = f"⚽️ <b>TODAY'S MATCHES - {date_str.upper()}</b> ⚽️\n\n"
+    message = f"⚽️ <b>TODAY'S FIXTURES - {date_str.upper()}</b> ⚽️\n\n"
     
     total_matches = 0
     
-    for league_id, data in sorted(matches_data.items()):
-        league_info = data['info']
+    for comp_code, data in matches_data.items():
+        comp_info = data['info']
         matches = data['matches']
         total_matches += len(matches)
         
-        message += f"{league_info['flag']} <b>{league_info['name']}</b>\n"
+        message += f"{comp_info['flag']} <b>{comp_info['name']}</b>\n"
         message += "━━━━━━━━━━━━━━━━━\n"
         
         for match in matches:
-            home = match['teams']['home']['name']
-            away = match['teams']['away']['name']
-            match_time = datetime.fromisoformat(match['fixture']['date'].replace('Z', '+00:00'))
+            home = match['homeTeam']['name']
+            away = match['awayTeam']['name']
+            
+            utc_date = match['utcDate']
+            match_time = datetime.fromisoformat(utc_date.replace('Z', '+00:00'))
             time_str = match_time.strftime('%H:%M UTC')
             
-            status = match['fixture']['status']['short']
-            
-            if status == 'NS':  # Not Started
-                message += f"🕐 {time_str} - {home} vs {away}\n"
-            elif status in ['1H', '2H', 'HT', 'LIVE']:  # Live
-                home_score = match['goals']['home'] or 0
-                away_score = match['goals']['away'] or 0
-                message += f"🔴 LIVE - {home} {home_score}-{away_score} {away}\n"
-            elif status == 'FT':  # Finished
-                home_score = match['goals']['home']
-                away_score = match['goals']['away']
-                message += f"✅ FT - {home} {home_score}-{away_score} {away}\n"
+            message += f"🕐 {time_str} - {home} vs {away}\n"
         
         message += "\n"
     
     message += f"📊 <b>Total: {total_matches} matches</b>\n\n"
-    message += "🔔 Follow for live updates!\n"
-    message += "#Football #Soccer #MatchDay"
+    message += "🔔 Results will be posted after each match!\n"
+    message += "#Football #Soccer #Fixtures"
+    
+    return message
+
+def format_match_result(match, comp_info):
+    """Format a single match result"""
+    home = match['homeTeam']['name']
+    away = match['awayTeam']['name']
+    home_score = match['score']['fullTime']['home']
+    away_score = match['score']['fullTime']['away']
+    
+    message = f"🏁 <b>FULL TIME</b>\n\n"
+    message += f"{comp_info['flag']} <b>{comp_info['name']}</b>\n"
+    message += "━━━━━━━━━━━━━━━━━\n\n"
+    
+    if home_score > away_score:
+        message += f"🏆 <b>{home}</b> {home_score} - {away_score} {away}\n\n"
+    elif away_score > home_score:
+        message += f"{home} {home_score} - {away_score} <b>{away}</b> 🏆\n\n"
+    else:
+        message += f"{home} {home_score} - {away_score} {away} 🤝\n\n"
+    
+    message += f"✅ Final Score\n"
+    message += "#FullTime #Result"
     
     return message
 
@@ -117,31 +131,113 @@ def send_telegram_message(text):
         'disable_web_page_preview': True
     }
     
-    response = requests.post(url, json=payload, timeout=10)
-    result = response.json()
-    
-    if result.get('ok'):
-        print("✅ Message posted to channel successfully!")
-        return True
-    else:
-        print(f"❌ Error posting message: {result}")
+    try:
+        response = requests.post(url, json=payload, timeout=10)
+        result = response.json()
+        
+        if result.get('ok'):
+            return True
+        else:
+            print(f"❌ Telegram error: {result}")
+            return False
+    except Exception as e:
+        print(f"❌ Error: {e}")
         return False
 
 def post_daily_matches():
-    """Main function to post daily matches"""
-    print("\n" + "="*50)
-    print(f"🤖 Running at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print("="*50)
+    """Post daily match schedule at 8:00 UTC"""
+    global previous_matches
+    
+    print("\n" + "="*60)
+    print(f"📅 Posting daily schedule - {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("="*60)
     
     matches = get_today_matches()
-    message = format_matches_message(matches)
-    send_telegram_message(message)
+    message = format_daily_schedule(matches)
     
-    print("="*50 + "\n")
+    if send_telegram_message(message):
+        print("✅ Daily schedule posted!")
+        
+        # Initialize match tracking
+        previous_matches = {}
+        for comp_code, data in matches.items():
+            for match in data['matches']:
+                match_id = match['id']
+                previous_matches[match_id] = match['status']
+    
+    print("="*60 + "\n")
 
-# For testing: run immediately
+def check_finished_matches():
+    """Check for newly finished matches and post results"""
+    global previous_matches
+    
+    print(f"⏰ Checking matches - {datetime.now().strftime('%H:%M:%S')}", end="")
+    
+    matches = get_today_matches()
+    newly_finished = []
+    
+    for comp_code, data in matches.items():
+        comp_info = data['info']
+        for match in data['matches']:
+            match_id = match['id']
+            current_status = match['status']
+            
+            # Check if match just finished
+            if match_id in previous_matches:
+                old_status = previous_matches[match_id]
+                
+                if old_status != 'FINISHED' and current_status == 'FINISHED':
+                    newly_finished.append({
+                        'match': match,
+                        'comp_info': comp_info
+                    })
+                    print(f"\n🏁 Match finished: {match['homeTeam']['name']} vs {match['awayTeam']['name']}")
+            
+            # Update status
+            previous_matches[match_id] = current_status
+    
+    if not newly_finished:
+        print(" - No new results")
+    
+    # Post each finished match
+    for item in newly_finished:
+        message = format_match_result(item['match'], item['comp_info'])
+        if send_telegram_message(message):
+            print(f"✅ Result posted!")
+        time.sleep(2)  # Small delay between posts
+
+# Automatic scheduling
 if __name__ == "__main__":
-    print("🤖 GoalStream Bot - Testing Mode")
-    print(f"📢 Channel: {TELEGRAM_CHANNEL_ID}\n")
+    print("="*60)
+    print("🤖 GoalStream Bot Started!")
+    print("="*60)
+    print(f"📢 Channel: {TELEGRAM_CHANNEL_ID}")
+    print(f"🌐 API: Football-Data.org (FREE)")
+    print(f"⏰ Schedule:")
+    print("   - 08:00 UTC: Daily fixtures")
+    print("   - Every 15 min: Check for finished matches")
+    print("="*60 + "\n")
+    
+    # Daily schedule at 8:00 AM UTC
+    schedule.every().day.at("08:00").do(post_daily_matches)
+    
+    # Check for finished matches every 15 minutes
+    schedule.every(15).minutes.do(check_finished_matches)
+    
+    # Optional: Run daily schedule now for testing
+    print("🚀 Running initial post...\n")
     post_daily_matches()
-    print("\n✅ Test complete! Check your Telegram channel.")
+    
+    print("\n⏳ Bot is now running 24/7...")
+    print("   Checking for results every 15 minutes")
+    print("   Press Ctrl+C to stop\n")
+    
+    # Main loop
+    try:
+        while True:
+            schedule.run_pending()
+            time.sleep(30)
+    except KeyboardInterrupt:
+        print("\n\n" + "="*60)
+        print("🛑 Bot stopped by user")
+        print("="*60)
