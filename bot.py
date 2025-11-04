@@ -209,37 +209,17 @@ def check_finished_matches():
         time.sleep(2)  # Small delay between posts
 
 # Automatic scheduling
+# Version for PythonAnywhere Free - Daily post only
 if __name__ == "__main__":
     print("="*60)
-    print("🤖 GoalStream Bot Started!")
+    print("🤖 GoalStream Bot - PythonAnywhere Version")
     print("="*60)
     print(f"📢 Channel: {TELEGRAM_CHANNEL_ID}")
     print(f"🌐 API: Football-Data.org (FREE)")
-    print(f"⏰ Schedule:")
-    print("   - 08:00 UTC: Daily fixtures")
-    print("   - Every 15 min: Check for finished matches")
+    print(f"⏰ Mode: Daily schedule only (08:00 UTC)")
     print("="*60 + "\n")
     
-    # Daily schedule at 8:00 AM UTC
-    schedule.every().day.at("08:00").do(post_daily_matches)
-    
-    # Check for finished matches every 15 minutes
-    schedule.every(15).minutes.do(check_finished_matches)
-    
-    # Optional: Run daily schedule now for testing
-    print("🚀 Running initial post...\n")
+    # Post daily schedule immediately
     post_daily_matches()
     
-    print("\n⏳ Bot is now running 24/7...")
-    print("   Checking for results every 15 minutes")
-    print("   Press Ctrl+C to stop\n")
-    
-    # Main loop
-    try:
-        while True:
-            schedule.run_pending()
-            time.sleep(30)
-    except KeyboardInterrupt:
-        print("\n\n" + "="*60)
-        print("🛑 Bot stopped by user")
-        print("="*60)
+    print("\n✅ Task completed!")
