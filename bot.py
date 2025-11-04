@@ -2,12 +2,14 @@ import requests
 from datetime import datetime
 import schedule
 import time
+import os
 import json
 
 # YOUR CREDENTIALS
-TELEGRAM_BOT_TOKEN = "8240626542:AAEZpFZ3GQxL6_giB2pqi2PMltVPwQk1_gs"
-TELEGRAM_CHANNEL_ID = "@ultrasatiptvchannel"
-FOOTBALL_DATA_TOKEN = "f74eb21ae4694fc8aceb2e46782cb263"
+
+TELEGRAM_BOT_TOKEN = os.environ.get('TELEGRAM_BOT_TOKEN', '8240626542:AAEZpFZ3GQxL6_giB2pqi2PMltVPwQk1_gs')
+TELEGRAM_CHANNEL_ID = os.environ.get('TELEGRAM_CHANNEL_ID', '@ultrasatiptvchannel')
+FOOTBALL_DATA_TOKEN = os.environ.get('FOOTBALL_DATA_TOKEN', 'f74eb21ae4694fc8aceb2e46782cb263')
 
 # Top 5 European leagues (FREE on Football-Data.org)
 COMPETITIONS = {
